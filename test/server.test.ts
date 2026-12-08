@@ -216,3 +216,31 @@ test("API errors come back as tool errors", async () => {
   assert.equal(res.isError, true);
   assert.match(res.text, /CDEK API 400.*v2_bad_request: nope/);
 });
+
+test("cdek_call_courier waits for validation and reports errors", async () => {
+  const uuid = "72753031-0000-0000-0000-0000000000c0";
+  const fake = fakeCdek({
+    "POST /intakes": (c) => {
+      assert.equal((c.body as { cdek_number: unknown }).cdek_number, 1110333562);
+      return { status: 202, json: { entity: { uuid }, requests: [{ type: "CREATE", state: "ACCEPTED" }] } };
+    },
+    [`GET /intakes/${uuid}`]: () => ({
+      json: {
+        entity: { uuid, statuses: [{ code: "INVALID" }, { code: "ACCEPTED" }] },
+        requests: [
+          { type: "CREATE", state: "INVALID", errors: [{ code: "ve_tariff_mode_warehouse_unavailable", message: "not for this tariff" }] },
+        ],
+      },
+    }),
+  });
+  const client = await connect(fake.fetchFn);
+  const res = await call(client, "cdek_call_courier", {
+    cdek_number: "1110333562",
+    intake_date: "2026-12-10",
+    intake_time_from: "10:00",
+    intake_time_to: "15:00",
+  });
+  assert.equal(res.isError, false, res.text);
+  assert.equal(res.json.current_status.code, "INVALID");
+  assert.deepEqual(res.json.errors, ["ve_tariff_mode_warehouse_unavailable: not for this tariff"]);
+});

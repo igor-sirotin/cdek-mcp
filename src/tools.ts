@@ -104,6 +104,18 @@ async function resolveOrderUuid(client: CdekClient, ref: { uuid?: string; cdek_n
   return uuid;
 }
 
+/** Polls an entity until its CREATE request is SUCCESSFUL or INVALID (CDEK validates asynchronously). */
+async function pollCreate(client: CdekClient, path: string, sleep: (ms: number) => Promise<void>): Promise<Json | undefined> {
+  let last: Json | undefined;
+  for (let i = 0; i < 8; i++) {
+    await sleep(1000);
+    last = await client.request<Json>(path);
+    const create = ((last.requests ?? []) as Json[]).find((r) => r.type === "CREATE");
+    if (create && (create.state === "SUCCESSFUL" || create.state === "INVALID")) break;
+  }
+  return last;
+}
+
 export function registerTools(server: McpServer, deps: ToolDeps): void {
   const { client } = deps;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -262,7 +274,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       description:
         "Register a shipment with CDEK. This creates a real order on the account (in production it can be billed). " +
         "For a warehouse (PVZ) end use shipment_point / delivery_point codes; for a door end use from_location / to_location with an address. " +
-        "Waits briefly for CDEK to validate and returns the tracking number or validation errors.",
+        "Waits briefly for CDEK to validate and returns the tracking number or validation errors. " +
+        "The tariff must match the order type: online-store tariffs (e.g. 136-139, 480-483 'Посылка'/'Экспресс') need type 1 with packages[].items; " +
+        "for type 2 CDEK also requires sender.company and packages[].comment (contents description).",
       inputSchema: {
         tariff_code: z.number().int(),
         type: z.union([z.literal(1), z.literal(2)]).optional().describe("1 = online store, 2 = regular delivery"),
@@ -290,13 +304,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           return { created: false, errors: createErrors, response: created };
         }
         // Validation is asynchronous: poll until the CREATE request settles.
-        let last: Json | undefined;
-        for (let i = 0; i < 6; i++) {
-          await sleep(1000);
-          last = await client.request<Json>(`/orders/${uuid}`);
-          const create = ((last.requests ?? []) as Json[]).find((r) => r.type === "CREATE");
-          if (create && (create.state === "SUCCESSFUL" || create.state === "INVALID")) break;
-        }
+        const last = await pollCreate(client, `/orders/${uuid}`, sleep);
         const out = last ? summarizeOrder(last) : { response: created };
         return { created: true, uuid, ...out };
       }),
@@ -379,7 +387,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: "Call CDEK courier",
       description:
-        "Request a CDEK courier to pick up a parcel. Either reference an existing order (cdek_number/order_uuid) or describe the cargo and pickup address.",
+        "Request a CDEK courier to pick up a parcel. Either reference an existing order (cdek_number/order_uuid) or describe the cargo and pickup address. " +
+        "Only works for door-pickup tariffs (дверь-…); orders on warehouse-start tariffs like 136 are rejected. Waits for CDEK validation and returns errors if any.",
       inputSchema: {
         cdek_number: z.string().optional(),
         order_uuid: z.string().uuid().optional(),
@@ -404,7 +413,19 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       run(async () => {
         const body = strip({ ...rest, cdek_number: cdek_number ? Number(cdek_number) : undefined });
         const res = await client.request<Json>("/intakes", { method: "POST", body });
-        return { intake_uuid: (res.entity as Json | undefined)?.uuid, errors: collectErrors(res), response: res };
+        const uuid = (res.entity as Json | undefined)?.uuid;
+        if (typeof uuid !== "string") return { created: false, errors: collectErrors(res), response: res };
+        // Like orders, intakes are validated asynchronously.
+        const last = await pollCreate(client, `/intakes/${uuid}`, sleep);
+        const e = (last?.entity ?? {}) as Json;
+        return {
+          created: true,
+          intake_uuid: uuid,
+          intake_number: e.intake_number,
+          current_status: ((e.statuses ?? []) as Json[])[0],
+          errors: last ? collectErrors(last) : [],
+          intake: e,
+        };
       }),
   );
 }
