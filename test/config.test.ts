@@ -8,11 +8,11 @@ test("requires credentials", () => {
   assert.throws(() => loadConfig({}), /CDEK_CLIENT_ID/);
 });
 
-test("defaults to production, writable, ~/Downloads", () => {
+test("defaults to production, writable, no download dir", () => {
   const c = loadConfig({ CDEK_CLIENT_ID: "a", CDEK_CLIENT_SECRET: "b" });
   assert.equal(c.baseUrl, "https://api.cdek.ru/v2");
   assert.equal(c.readOnly, false);
-  assert.equal(c.downloadDir, join(homedir(), "Downloads"));
+  assert.equal(c.downloadDir, undefined);
 });
 
 test("test env, read-only, custom dir", () => {

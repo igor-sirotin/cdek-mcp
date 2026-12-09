@@ -9,7 +9,8 @@ import * as s from "./schemas.ts";
 export type ToolDeps = {
   client: CdekClient;
   readOnly: boolean;
-  downloadDir: string;
+  /** If set, print forms are also written here. Otherwise they are only returned inline. */
+  downloadDir?: string;
   /** Overridable for tests. */
   sleep?: (ms: number) => Promise<void>;
 };
@@ -329,7 +330,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     "cdek_print_form",
     {
       title: "Download CDEK waybill or barcode",
-      description: `Generate a waybill (invoice) or package barcode PDF for one or more orders and save it to ${deps.downloadDir}. Returns the file path.`,
+      description:
+        "Generate a waybill (invoice) or package barcode PDF for one or more orders. The PDF is returned in the result as an embedded resource" +
+        (deps.downloadDir ? ` and also saved to ${deps.downloadDir}.` : "."),
       inputSchema: {
         kind: z.enum(["waybill", "barcode"]),
         orders: z
@@ -374,11 +377,24 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         if (!url) throw new Error(`Print form ${formUuid} not ready yet (last status ${JSON.stringify(lastStatus)}). Try again later.`);
 
         const { data } = await client.download(url);
-        await mkdir(deps.downloadDir, { recursive: true });
         const ids = orders.map((o) => o.cdek_number ?? o.uuid).join("_").slice(0, 80);
-        const file = join(deps.downloadDir, `cdek-${kind}-${ids}.pdf`);
-        await writeFile(file, data);
-        return { file, bytes: data.length, print_form_uuid: formUuid };
+        const name = `cdek-${kind}-${ids}.pdf`;
+        let file: string | undefined;
+        if (deps.downloadDir) {
+          await mkdir(deps.downloadDir, { recursive: true });
+          file = join(deps.downloadDir, name);
+          await writeFile(file, data);
+        }
+        const result: CallToolResult = {
+          content: [
+            { type: "text", text: JSON.stringify(strip({ name, file, bytes: data.length, print_form_uuid: formUuid }), null, 2) },
+            {
+              type: "resource",
+              resource: { uri: `cdek://print/${formUuid}/${name}`, mimeType: "application/pdf", blob: data.toString("base64") },
+            },
+          ],
+        };
+        return result;
       }),
   );
 

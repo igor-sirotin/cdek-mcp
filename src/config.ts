@@ -11,7 +11,8 @@ export type Config = {
   clientSecret: string;
   baseUrl: string;
   readOnly: boolean;
-  downloadDir: string;
+  /** Optional: where cdek_print_form also writes PDFs. Unset means inline only. */
+  downloadDir?: string;
 };
 
 function truthy(v: string | undefined): boolean {
@@ -40,6 +41,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     clientSecret,
     baseUrl: (env.CDEK_BASE_URL?.trim() || BASE_URLS[cdekEnv]).replace(/\/+$/, ""),
     readOnly: truthy(env.CDEK_READ_ONLY),
-    downloadDir: expandHome(env.CDEK_DOWNLOAD_DIR?.trim() || "~/Downloads"),
+    downloadDir: env.CDEK_DOWNLOAD_DIR?.trim() ? expandHome(env.CDEK_DOWNLOAD_DIR.trim()) : undefined,
   };
 }
