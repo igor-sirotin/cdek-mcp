@@ -2,7 +2,7 @@
 
 Local (stdio) [MCP](https://modelcontextprotocol.io) server for the [CDEK](https://www.cdek.ru) delivery API v2, for Claude Desktop and other MCP clients.
 
-It runs on your machine, talks to `api.cdek.ru` with your own API credentials, and saves print forms (waybills, barcodes) to a local folder.
+It runs on your machine and talks to `api.cdek.ru` with your own API credentials. Print forms (waybills, barcodes) come back inside the tool result as embedded PDF resources; writing them to disk is opt-in.
 
 ## Tools
 
@@ -16,7 +16,7 @@ It runs on your machine, talks to `api.cdek.ru` with your own API credentials, a
 | `cdek_get_order` | Order details and status history by tracking number, UUID or your own order number | |
 | `cdek_create_order` | Register a shipment; waits for CDEK validation and returns the tracking number or errors | yes |
 | `cdek_cancel_order` | Delete an order that hasn't been handed over yet | yes, destructive |
-| `cdek_print_form` | Generate a waybill or barcode PDF and save it to `CDEK_DOWNLOAD_DIR` | yes (creates a print job) |
+| `cdek_print_form` | Generate a waybill or barcode PDF; returned inline in the tool result, optionally also saved to `CDEK_DOWNLOAD_DIR` | yes (creates a print job) |
 | `cdek_call_courier` | Request a courier pickup | yes |
 
 Write tools carry MCP annotations (`readOnlyHint: false`, `destructiveHint` on delete), so Claude Desktop asks before running them. Set `CDEK_READ_ONLY=true` to not register them at all.
@@ -43,7 +43,7 @@ CDEK_CLIENT_SECRET=RmAmgvSgSl1yirlz9QupbzOJVqhCxcP5
 | `CDEK_ENV` | `prod` | `prod` (`api.cdek.ru`) or `test` (`api.edu.cdek.ru`) |
 | `CDEK_BASE_URL` | | Override the API base URL entirely |
 | `CDEK_READ_ONLY` | `false` | `true` registers only lookup/calculate/track tools |
-| `CDEK_DOWNLOAD_DIR` | `~/Downloads` | Where `cdek_print_form` saves PDFs |
+| `CDEK_DOWNLOAD_DIR` | unset | If set, `cdek_print_form` also writes PDFs here. Unset: PDFs only come back inline |
 
 ## Install
 

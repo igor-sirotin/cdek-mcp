@@ -11,7 +11,7 @@ import { BASE, fakeCdek } from "./fake-cdek.ts";
 
 async function connect(fetchFn: typeof fetch, opts: { readOnly?: boolean; downloadDir?: string } = {}) {
   const server = createServer(
-    { clientId: "id", clientSecret: "s", baseUrl: BASE, readOnly: opts.readOnly ?? false, downloadDir: opts.downloadDir ?? tmpdir() },
+    { clientId: "id", clientSecret: "s", baseUrl: BASE, readOnly: opts.readOnly ?? false, downloadDir: opts.downloadDir },
     fetchFn,
     async () => {},
   );
@@ -183,11 +183,9 @@ test("cdek_cancel_order resolves uuid from tracking number", async () => {
   assert.ok(fake.calls.some((c) => c.method === "DELETE"));
 });
 
-test("cdek_print_form polls until ready and saves the PDF", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cdek-"));
-  const formUuid = "72753031-0000-0000-0000-0000000000f0";
+function printFake(formUuid: string) {
   let polls = 0;
-  const fake = fakeCdek({
+  return fakeCdek({
     "POST /print/orders": (c) => {
       assert.deepEqual(c.body, { orders: [{ cdek_number: 1234567890 }], copy_count: 2 });
       return { status: 202, json: { entity: { uuid: formUuid } } };
@@ -200,11 +198,38 @@ test("cdek_print_form polls until ready and saves the PDF", async () => {
     },
     [`GET /print/orders/${formUuid}.pdf`]: () => ({ bytes: new TextEncoder().encode("%PDF-1.4 fake") }),
   });
-  const client = await connect(fake.fetchFn, { downloadDir: dir });
-  const res = await call(client, "cdek_print_form", { kind: "waybill", orders: [{ cdek_number: "1234567890" }], copy_count: 2 });
-  assert.equal(res.isError, false, res.text);
-  assert.equal(res.json.file, join(dir, "cdek-waybill-1234567890.pdf"));
-  assert.equal(await readFile(res.json.file, "utf8"), "%PDF-1.4 fake");
+}
+
+async function printRaw(client: Client) {
+  return (await client.callTool({
+    name: "cdek_print_form",
+    arguments: { kind: "waybill", orders: [{ cdek_number: "1234567890" }], copy_count: 2 },
+  })) as CallToolResult;
+}
+
+test("cdek_print_form returns the PDF inline and writes nothing by default", async () => {
+  const formUuid = "72753031-0000-0000-0000-0000000000f0";
+  const client = await connect(printFake(formUuid).fetchFn);
+  const res = await printRaw(client);
+  assert.equal(res.isError ?? false, false);
+  const meta = JSON.parse((res.content[0] as { text: string }).text);
+  assert.equal(meta.file, undefined);
+  assert.equal(meta.name, "cdek-waybill-1234567890.pdf");
+  const embedded = res.content[1] as { type: string; resource: { uri: string; mimeType: string; blob: string } };
+  assert.equal(embedded.type, "resource");
+  assert.equal(embedded.resource.mimeType, "application/pdf");
+  assert.equal(embedded.resource.uri, `cdek://print/${formUuid}/cdek-waybill-1234567890.pdf`);
+  assert.equal(Buffer.from(embedded.resource.blob, "base64").toString(), "%PDF-1.4 fake");
+});
+
+test("cdek_print_form also saves to CDEK_DOWNLOAD_DIR when set", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cdek-"));
+  const client = await connect(printFake("72753031-0000-0000-0000-0000000000f1").fetchFn, { downloadDir: dir });
+  const res = await printRaw(client);
+  const meta = JSON.parse((res.content[0] as { text: string }).text);
+  assert.equal(meta.file, join(dir, "cdek-waybill-1234567890.pdf"));
+  assert.equal(await readFile(meta.file, "utf8"), "%PDF-1.4 fake");
+  assert.equal(res.content[1]?.type, "resource");
 });
 
 test("API errors come back as tool errors", async () => {
