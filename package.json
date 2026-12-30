@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Local (stdio) MCP server for the CDEK delivery API v2",
+  "license": "Apache-2.0",
   "type": "module",
   "bin": {
     "cdek-mcp": "dist/index.js"

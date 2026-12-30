@@ -78,6 +78,8 @@ Settings → Developer → Edit Config opens `claude_desktop_config.json`
 
 Use an absolute path, and the absolute path to `node` if Claude Desktop can't find it (`which node`; common with nvm/fnm). Restart Claude Desktop. The server's logs are in `~/Library/Logs/Claude/mcp-server-cdek.log` on macOS.
 
+Orders contain names, phone numbers and addresses of senders and recipients. They go to CDEK and, as tool input and output, to the AI client you connect and its model provider. The server itself keeps nothing, apart from PDFs in `CDEK_DOWNLOAD_DIR` if you set it.
+
 The config file holds the secret in plain text. It stays on your machine; don't commit it anywhere.
 
 Try: "How much is it to send a 1.5 kg box 20×15×10 cm from Moscow to Kazan with CDEK?" or "Where is my parcel 1234567890?"
@@ -94,3 +96,9 @@ npm run inspect   # MCP Inspector against dist/ (set the env vars first)
 Sources: `src/client.ts` (OAuth token cache, retries once on 401, refuses to send the token to other hosts), `src/tools.ts` (tool definitions), `src/schemas.ts` (zod input schemas), `src/index.ts` (stdio entry point).
 
 API reference: [apidoc.cdek.ru](https://apidoc.cdek.ru).
+
+## License
+
+[Apache License 2.0](LICENSE).
+
+Not affiliated with, endorsed by or connected to CDEK. The name is used only to say which API this works with.
